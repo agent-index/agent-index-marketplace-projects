@@ -50,7 +50,7 @@ The cadence is a suggestion surfaced at session-start, not an automated schedule
 
 ### Step 1: Read Configuration and Identify Project
 
-Read `collection-setup-responses.md` via `aifs_read` to get `channel_monitor_enabled`, `comms_platform`, `activity_log_enabled`, `action_items_enabled`.
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get `channel_monitor_enabled`, `comms_platform`, `activity_log_enabled`, `action_items_enabled`.
 
 **Tier resolution (4.0):** read local `member-index.json`; resolve the project via `/shared/projects-index/` or the member's own private projects → base path. Digests are project-record material (design decision 4): written into the project's space, tier follows the project; commons writes attributed. External Slack/Teams reads are unchanged.
 
@@ -115,7 +115,7 @@ Present the digest to the member:
 > **Candidates for Review:** {count}
 > {brief list of extracted candidates with types}
 >
-> I've added {N} candidates to the review queue. Process them now with '@ai:manage-action-items', or review them later.
+> {N} candidates will be added to the review queue when you record this digest. You can then process them with '@ai:manage-action-items', or review them later.
 >
 > Record this digest?
 
@@ -123,7 +123,7 @@ Wait for confirmation.
 
 On confirmation:
 
-1. Append to `{project}/activity/activity-log.jsonl` (follow `internal/activity-log-append.md` § "Appending an entry"):
+1. Append to `{project}/activity/activity-log.jsonl` (follow `/projects/internal/activity-log-append.md` § "Running the append"):
    ```json
    {
      "timestamp": "{ISO 8601}",
@@ -138,6 +138,8 @@ On confirmation:
      "summary": "{digest summary}"
    }
    ```
+
+   Channel digest always adds this entry, whatever `activity_log_enabled` says: the log is the only place the digest summary is kept. So, unlike the other projects tasks, **a digest whose entry isn't kept stops here.** If the result is `unconfirmed`, rerun the same args file once. If the result is then `not_recorded` or still `unconfirmed`, don't write the review queue (step 2) or the cursor (step 3). Tell the member: "I couldn't add this digest to {project}'s activity log ({reason phrase}), so I haven't queued its items or moved the channel's last-checked point. The next digest will cover the same period." On a first digest (no cursor yet), say instead "...The next digest will ask again how far back to look." If the first run was `unconfirmed`, add "The next digest may add a second summary for this period." Don't offer to retry only the entry: rerun the digest instead.
 
 2. Write candidates to `{project}/state/review-queue.json`. Append to existing candidates (don't overwrite — the queue may have unprocessed items from previous digests):
    ```json
@@ -187,6 +189,10 @@ For candidate extraction, err on the side of capturing too many rather than too 
 
 When summarizing messages for the digest and candidates, paraphrase rather than quote verbatim. The channel is a conversation; the digest is a record. They should read differently.
 
+### Activity-log results
+
+Every append is run as `/projects/internal/activity-log-append.md` § "Running the append" describes, and returns a result (§ "Results"). A result other than *recorded* or *created* never stops this task (except as Step 4 of this task says): carry on and collect the results. At the end of the task, before any hand-off to another task, tell the member once, as § "Reporting to the member" sets out: first the entries not added or not confirmed, then any notices on entries that were added.
+
 ### Constraints
 
 This task is the sole entry point for reading a project's communications channel. No other task, skill, or ad-hoc request should read channel messages directly. If a member asks to "read the channel," "check Slack for updates," "sync from the channel," or any variation — route through this task. This ensures the channel cursor is always used, messages are never re-processed, and all extracted content flows through the review queue.
@@ -197,14 +203,16 @@ Never store verbatim message content in the activity log or review queue. Always
 
 Never run a digest on an archived project's channel.
 
-The channel cursor must always advance forward. Never re-process messages that were already in a previous digest.
+The channel cursor never moves back. It moves forward when a digest is recorded, or when a check finds no new messages (Step 2); when a digest wasn't kept (Step 4), it stays where it was, so the next digest covers that period again.
 
 ### Edge Cases
 
-If channel-cursor.json doesn't exist: this is the first digest. Ask the member: "This is the first channel check for this project. How far back should I look? I can check the last day, last week, or all messages since the channel was created." Set the cursor based on their choice.
+If channel-cursor.json doesn't exist: this is the first digest. Ask the member: "This is the first channel check for this project. How far back should I look? I can check the last day, last week, or all messages since the channel was created." Use their choice as the start of this digest; the cursor file is written only in Step 4.3, once the digest is recorded.
 
 If review-queue.json doesn't exist: initialize it with an empty candidates array.
 
 If the channel has a very large volume of messages (100+): summarize in broader strokes and extract only the highest-signal candidates. Note: "There were {N} messages — I've focused on the most actionable content. You may want to skim the channel directly for anything I missed."
 
-If the MCP connector returns partial results or an error mid-read: process what was received, note the issue, and set the cursor to the last successfully read timestamp.
+If the MCP connector returns partial results or an error mid-read: process what was received, note the issue, and use the last successfully read timestamp as the cursor value Step 4.3 writes.
+
+If the digest entry is recorded but the review-queue or cursor write then fails, the next digest covers the same period again and adds a second summary (a known gap; the review-queue write isn't guarded by the activity-log rules).

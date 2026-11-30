@@ -6,6 +6,31 @@ Format: [MAJOR.MINOR.PATCH] — YYYY-MM-DD
 
 ---
 
+## [4.5.0] — <RELEASE_DATE> — safe activity-log appends
+
+**MINOR — needs filesystem adapter gdrive 2.12.0 / onedrive 2.8.0** (`requires_adapter`). Based on projects#5 by Kallista Salak (CI-027), completed by agent-index (collections batch 2026-11, design record in the maintainers' `collections-2611/` folder).
+
+### Upgrade
+- **Deploy the filesystem adapter first** (gdrive 2.12.0 / onedrive 2.8.0, `@ai:edit-org` → Update adapter bundle). Marketplace 2.23.0+ refuses to install or upgrade this version below it, and core 4.2.0+ publish refuses to publish it; older orgs aren't checked, so deploy the adapter before upgrading.
+- Members who haven't yet run `@ai:update` after the adapter deploy may see "entry not recorded" on activity-log entries until they do.
+
+### Added
+- `apps/activity-log-append/append.mjs`, the safe-append script (Node, no dependencies), with its unit tests and a fake executor under `apps/activity-log-append/tests/`.
+
+### Fixed
+- **An activity-log append can no longer empty or shorten a project's history (bug `20261021-6b8d7f00-100220-5106`).** The ten tasks that add log entries (channel-digest, create-idea, create-project, manage-action-items, manage-ideas, project-decide, project-pulse, share-idea, transition-project, update-project) now run one tested script, `apps/activity-log-append/append.mjs`, through `internal/activity-log-append.md` § "Running the append". It reads the log line by line, refuses to write if a line isn't a valid entry, adds exactly one line, writes only if the log hasn't changed, reads it back, retries, and never adds the same entry twice.
+- **Projects files name the setup file's full path**, `/projects/setup/collection-setup-responses.md`, in tasks and install checks (finding 125).
+
+### Changed
+- **A log entry that can't be added never stops the task.** The member's own change goes ahead, and the task ends with one message naming every entry that wasn't recorded, with the fix where there is one (a damaged line: who should fix it, and how).
+- **channel-digest** keeps a digest whose entry can't be added: the review queue and the channel's last-checked point aren't written, so the next digest covers the same period. The preview now says candidates *will be* queued when the digest is recorded.
+- **update-project** saves action-item changes first, then the status, then the progress note, so the note names the action items actually saved; if only the note fails, a retry re-adds just the note.
+- **transition-project** (to private) guards the commons activity log like `action-items.json`: entries added during the move are carried into the private log before the old copy is archived. The move is recorded by one entry (`transitioned_to_private`).
+- **Action-item saves retry up to 5 times** on a conflict instead of once.
+
+### Known limitations
+- On Google Drive the adapter's revision check and write are separate calls, so two writes landing at almost the same moment can still lose one. The append script narrows this for log entries by reading back after every write; action-item saves are as before. Creating a missing log can't be guarded on either backend. Recorded for a later adapter release.
+
 ## [4.4.3] — 2026-10-17 — standards.md citations re-pointed
 
 Pairs with core 4.1.0 (CI-013, projects#1 by Kallista Salak): create-idea 4.2.1, create-project 4.4.3 and edit-project 4.4.3 cite core `runtime-reference.md` instead of the retired `standards.md`. No behaviour change.

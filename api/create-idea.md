@@ -47,7 +47,7 @@ On demand, whenever a member wants to start exploring a concept for a project.
 
 ### Step 1: Read Org Configuration and Identify Project
 
-Read `collection-setup-responses.md` via `aifs_read` to get `ideas_enabled` and `ideas_default_visibility` (4.0 — replaces `ideas_require_private_stage`). Read local `member-index.json` for `member_hash` and `member_folder_id` (missing → "@ai:update" self-provision halt).
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get `ideas_enabled` and `ideas_default_visibility` (4.0 — replaces `ideas_require_private_stage`). Read local `member-index.json` for `member_hash` and `member_folder_id` (missing → "@ai:update" self-provision halt).
 
 **Tool selection:** the member's private remote space and project locations both use `aifs_*`; private space via `id:{member_folder_id}/...` anchors (`runtime-reference.md` § "Addressing: Owned Content and Sharing", in agent-index-core).
 
@@ -154,7 +154,7 @@ On confirmation:
 
 3. Copy any provided artifact files to `/artifacts/`.
 
-4. If the idea is project-resident: append an activity log entry to `{project base}/activity/activity-log.jsonl` (attributed; follow `internal/activity-log-append.md` § "Appending an entry"):
+4. If the idea is project-resident: append an activity log entry to `{project base}/activity/activity-log.jsonl` (attributed; follow `/projects/internal/activity-log-append.md` § "Running the append"):
    ```json
    {
      "timestamp": "{ISO 8601}",
@@ -181,6 +181,10 @@ Keep idea creation lightweight and encouraging. The whole point is to lower the 
 
 If the member provides a stream-of-consciousness description, accept it as-is. Don't ask them to restructure or refine. The refinement happens over time as they iterate on the idea.
 
+### Activity-log results
+
+Every append is run as `/projects/internal/activity-log-append.md` § "Running the append" describes, and returns a result (§ "Results"). A result other than *recorded* or *created* never stops this task: carry on and collect the results. At the end of the task, before any hand-off to another task, tell the member once, as § "Reporting to the member" sets out: first the entries not added or not confirmed, then any notices on entries that were added.
+
 ### Constraints
 
 Never create an idea for an archived project.
@@ -197,6 +201,6 @@ If the member's private ideas directory for this project doesn't exist yet: crea
 
 If the project's shared ideas directory doesn't exist yet: create `{project base}/ideas/` on first use, where `{project base}` is the tier-resolved base from Step 1 (org-public → `/shared/projects/{slug}/`; private → the owner's space). **Do not** build this path from `shared_projects_path` — that setup parameter was removed in 4.0 and substituting it yields a broken path.
 
-If the project's activity log directory doesn't exist yet (e.g., project predates tracking features): create it on first use as `internal/activity-log-append.md` § "Creating the log" describes — same tier-resolved base as above, not `shared_projects_path`.
+If the project's activity log directory doesn't exist yet (e.g., project predates tracking features): the append script creates it with the first entry (`/projects/internal/activity-log-append.md` § "Running the append") — same tier-resolved base as above, not `shared_projects_path`.
 
 If the member provides a link but no label: use the URL domain as the label (e.g., "figma.com link").

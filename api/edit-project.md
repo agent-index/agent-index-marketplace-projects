@@ -1,7 +1,7 @@
 ---
 name: edit-project
 type: task
-version: 4.4.3
+version: 4.4.4
 collection: projects
 description: Edits an existing active project — brief, milestones, ownership, member list, roles, comms channel. Tier-resolved (4.0) — on org-public projects the roster is metadata; on PRIVATE projects membership IS the grant list (adding a member applies a collaborator grant through the core permission-changes procedure, confirmed by the owner and verified; the first member ends the project's invisibility).
 stateful: false
@@ -45,7 +45,7 @@ On demand, whenever a project record needs to change.
 
 ### Step 1: Read Org Configuration and Identify Project
 
-Read `collection-setup-responses.md` via `aifs_read` for `roles_config` and all feature flags (`brief_enabled`, `brief_sections`, `milestones_enabled`, `comms_channel_enabled`, `comms_platform`, `comms_channel_naming_template`). Read local `member-index.json` for `member_hash` + `member_folder_id`.
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read` for `roles_config` and all feature flags (`brief_enabled`, `brief_sections`, `milestones_enabled`, `comms_channel_enabled`, `comms_platform`, `comms_channel_naming_template`). Read local `member-index.json` for `member_hash` + `member_folder_id`.
 
 **Tier resolution (4.0):** (read the index as `id:{resource_ids.shared_root}/projects-index/` when the path doesn't resolve — `resource_ids` from org-config, read as `id:{org_config_id}`; open an org-public project by its pointer's `location.folder_id` when present — projects 4.4.1, `publicptrid`) resolve the named project via the pointer index `/shared/projects-index/` (org-public + shared-private projects) and the member's own private projects (`id:{member_folder_id}/projects/`). Tier → base path: org-public = `location.path`; private = the cross-drive anchor `id:{item_drive_id}:{folder_id}/` when the pointer carries `item_drive_id` (a shared-private project lives on the owner's drive — C.1.3 `crossdriveread`), falling back to the bare `id:{folder_id}/` for older pointers and for the member's OWN private projects (own-drive, where the bare anchor resolves correctly). On gdrive the bare anchor already reaches shared items, so the qualified form is OneDrive parity and harmless there. `projects-manifest.json` is retired.
 

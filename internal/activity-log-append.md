@@ -30,7 +30,7 @@ The log is JSONL: one complete JSON object per line, LF line endings, and a trai
    ALA_ARGS_7f3c
    ```
 
-   Use a **new** line-file name for each entry (`line-1.txt`, `line-2.txt`, ...). Then run `node <dir>/append.mjs <dir>/args-1.json` with the shell call's timeout set to 600000 ms (the host may cap it lower). Parse the one JSON line it prints.
+   Use a **new** line-file name for each entry (`line-1.txt`, `line-2.txt`, ...). Then run `node <dir>/append.mjs <dir>/args-1.json` with the shell call's timeout at the host's maximum (180000 ms in Cowork, measured in the 2026-12 test round); the script's own 150-second budget fits under it. Parse the one JSON line it prints.
 4. A run that is killed or times out at any cap counts as `unconfirmed`. Rerunning the **same** args file (same line file) is always safe: the script never adds the same entry twice.
 5. `node` missing, or the script failing to start → `not_recorded`, reason `rules_unavailable`. **Never append to the log any other way.**
 
@@ -44,7 +44,7 @@ The script prints `{"result", "reason", "line", "error", "detail", "notices", "w
 | `created` | The log didn't exist; it was created with this entry. Report it exactly as `recorded`. |
 | `not_recorded` | The entry was not added; `reason` says why. |
 | `unconfirmed` | A write may have landed but couldn't be checked. |
-| `carried` | Carry mode only (transition-project 3B.5): read `carried`, `already`, `failed` and `bad_source_lines`; the caller may archive the old log only when `failed` and `bad_source_lines` are both empty. |
+| `carried` | Carry mode only (transition-project 3B.5): read `carried`, `already`, `failed` and `bad_source_lines`; the caller may archive the old log only when `failed` and `bad_source_lines` are both empty. A `failed` entry with `line: null` means the final check couldn't be completed (`post_read_failed` or `time_budget`). |
 | `already_archived` | Carry mode only: the source log is already an archive stub; nothing to carry. |
 
 | `reason` | Meaning | Retry offered? |
@@ -92,4 +92,4 @@ To retry or check an entry, rerun the **same** args file. The line file holds th
 
 ## Known limits
 
-On Google Drive the "write only if unchanged" check and the write are two separate calls (Drive has no conditional update). The script narrows the gap by reading the log back after every write and re-adding an entry that another member's write replaced, but two writes landing within the same moment can still lose one, unnoticed. Creating a missing log can't be guarded on either backend, so the same narrow window applies when two people add a project's very first entry within seconds. A log moved to the Google Drive trash after the script's check can receive the entry unnoticed. These are adapter limits, recorded for a later adapter release.
+On Google Drive the "write only if unchanged" check and the write are two separate calls (Drive has no conditional update). The script narrows the gap by reading the log back after every append, and again about seven seconds later (creating a missing log uses two reads five seconds apart), and re-adds the entry when the later read no longer shows it; in the 2026-12 test round this second read was needed because, with two members writing at the same instant, the other upload often lands just after the first read-back. Two writes can still, rarely, lose one unnoticed if an upload lands later than that. Creating a missing log can't be guarded on either backend, so the same narrow window applies when two people add a project's very first entry within seconds. A log moved to the Google Drive trash after the script's check can receive the entry unnoticed. These are adapter limits, recorded for a later adapter release.

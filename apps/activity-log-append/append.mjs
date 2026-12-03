@@ -22,6 +22,11 @@ const K_LIMIT = 5;        // conflict / overwrite retries
 const U_LIMIT = 2;        // maybe-landed retries
 const STALE_LIMIT = 2;    // stale-read retries per run
 const SPAWN_MAX_MS = 60_000;
+// Delayed confirmation (round collections-2611 S4): on Google Drive another writer's in-flight
+// upload can land just after our read-back and replace our entry; a second read this long after
+// catches it. It adds this delay to every append on both backends (OneDrive is already guarded by
+// If-Match; one code path is simpler to test). Carry mode does one delayed read at the end instead.
+const CONFIRM_DELAY_MS = 7_000;
 
 const REFUSED = new Set(['EXEC_ERROR', 'ACCESS_DENIED', 'NOT_AUTHENTICATED', 'FILE_NOT_FOUND', 'PATH_NOT_FOUND',
   'INVALID_ARGS', 'CONFIG_ERROR', 'INIT_ERROR', 'UNKNOWN_TOOL', 'PROTECTED_ORG_PATH', 'NOT_PROVISIONED']);
@@ -274,7 +279,7 @@ class Appender {
       return;
     }
     const p = parseLog(T, rd.textMode);
-    if (hasLine(p, this.E)) { this.noteL0(p); this.done({ result: 'recorded' }); }
+    if (hasLine(p, this.E)) { this.noteL0(p); if (this.sent) return this.confirmDelayed(); this.done({ result: 'recorded' }); }
     const bad = firstBad(p);
     if (bad) {
       if (this.L0 !== null && multisetMissing(this.L0, entriesOf(p).map((e) => e.canon)).length) this.notices.add('lost_history');
@@ -313,6 +318,21 @@ class Appender {
     return this.post(true, Lpass);
   }
 
+  // Delayed confirmation: read once more after another writer's in-flight upload would have landed.
+  // E still there -> recorded. E gone -> another write replaced ours: append again (the next pass
+  // checks for E first, so no duplicate).
+  confirmDelayed() {
+    if (this.args.skip_confirm) this.done({ result: 'recorded' });
+    this.x.sleep(CONFIRM_DELAY_MS);
+    const p4 = this.readParsed();
+    if (!p4) this.done({ result: 'unconfirmed', reason: 'post_read_failed', detail: 'the delayed confirmation read failed' });
+    const after4 = entriesOf(p4).map((e) => e.canon);
+    if (this.L0 && multisetMissing(this.L0, after4).length) this.notices.add('lost_history');
+    if (hasLine(p4, this.E)) this.done({ result: 'recorded' });
+    this.maybePresent = false;
+    this.bump('k', { result: 'not_recorded', reason: 'busy' });
+  }
+
   readParsed() {
     let r = this.x.read(this.log);
     if (!r.ok) { this.x.sleep(3000); r = this.x.read(this.log); }
@@ -342,7 +362,7 @@ class Appender {
     }
     if (has) {
       if (missing.length) this.notices.add('lost_history');
-      this.done({ result: 'recorded' });
+      return this.confirmDelayed();
     }
     this.maybePresent = false; // a successful read showed E absent
     if (missing.length) this.notices.add('lost_history');
@@ -469,14 +489,33 @@ function carry(x, a) {
   const have = new Set(dstCanon.map(escapeFFFD));
   const out = { result: 'carried', carried: 0, already: 0, failed: [], bad_source_lines: ps.lines.filter((l) => l.kind === 'bad').map((l) => l.n), notices: [] };
   const notices = new Set();
-  const cargs = { ...a, tier: 'private', skip_moved_check: true };
+  const cargs = { ...a, tier: 'private', skip_moved_check: true, skip_confirm: true };
+  const carriedLines = []; // [line number, E] for lines this run carried
   for (const l of entriesOf(ps)) {
     const E = escapeFFFD(l.canon);
     if (have.has(E)) { out.already++; continue; }
     let r;
     try { r = appendOne(x, cargs, E); } catch (e) { if (e instanceof Budget) r = { result: 'not_recorded', reason: 'time_budget' }; else throw e; }
-    if (r.result === 'recorded' || r.result === 'created') { out.carried++; have.add(E); (r.notices || []).forEach((n) => notices.add(n)); }
+    if (r.result === 'recorded' || r.result === 'created') { out.carried++; have.add(E); carriedLines.push([l.n, E]); (r.notices || []).forEach((n) => notices.add(n)); }
     else out.failed.push({ line: l.n, reason: r.reason, notices: r.notices || [] });
+  }
+  // One delayed confirmation for the whole carry: re-carry once any line that has vanished.
+  if (out.carried > 0) {
+    try {
+      x.sleep(CONFIRM_DELAY_MS);
+      let again = x.read(a.log);
+      if (!again.ok) { x.sleep(3000); again = x.read(a.log); }
+      if (!again.ok) { out.failed.push({ line: null, reason: 'post_read_failed', notices: [] }); }
+      else {
+        const now = new Set(entriesOf(parseLog(again.bytes, again.textMode)).map((e) => escapeFFFD(e.canon)));
+        for (const [n, E] of carriedLines) {
+          if (now.has(E)) continue;
+          const r = appendOne(x, cargs, E);
+          (r.notices || []).forEach((k) => notices.add(k));
+          if (r.result !== 'recorded' && r.result !== 'created') { out.failed.push({ line: n, reason: r.reason, notices: r.notices || [] }); out.carried--; }
+        }
+      }
+    } catch (e) { if (e instanceof Budget) out.failed.push({ line: null, reason: 'time_budget', notices: [] }); else throw e; }
   }
   out.notices = [...notices];
   return out;

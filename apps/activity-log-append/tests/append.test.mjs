@@ -532,3 +532,103 @@ test('refused error after the full write landed → unconfirmed, not "nothing ch
   assert.equal(r.out.error, 'ACCESS_DENIED');
   assert.equal(writes(r.state), 1);
 });
+
+test('replacement landing after our read-back is caught by the delayed confirmation and re-appended once', () => {
+  // read #1 project.md, #2 the log, then our write, #3 read-back (sees E); after #3 another writer's
+  // in-flight write lands with content that lacks E; #4 (delayed) must notice and re-append.
+  const theirs = logOf(2) + line(40) + '\n';
+  const d = setup({ files: { [LOG]: logOf(2) }, hooks: [{ tool: 'aifs_read', nth: 3, when: 'after', actions: [{ type: 'set', path: LOG, text: theirs }] }] });
+  const r = run(d);
+  assert.equal(r.out.result, 'recorded');
+  assert.equal(r.file().toString(), theirs + E + '\n');
+  assert.equal(writes(r.state), 2);
+  assert.equal(r.out.retries, 1);
+  assert.deepEqual(r.out.notices, []);
+});
+
+test('delayed confirmation read fails → unconfirmed', () => {
+  const d = setup({ files: { [LOG]: logOf(1) }, hooks: [4, 5].map((n) => ({ tool: 'aifs_read', nth: n, when: 'before', actions: [{ type: 'error', code: 'BACKEND_ERROR' }] })) });
+  const r = run(d);
+  assert.equal(r.out.result, 'unconfirmed');
+  assert.equal(r.out.reason, 'post_read_failed');
+});
+
+test('maybe-landed write, then replaced after the read-back → re-appended once', () => {
+  const theirs = logOf(1) + line(41) + '\n';
+  const d = setup({ files: { [LOG]: logOf(1) }, hooks: [
+    { tool: 'aifs_write', nth: 1, when: 'after', actions: [{ type: 'error_after', code: 'BACKEND_ERROR' }] },
+    { tool: 'aifs_read', nth: 3, when: 'after', actions: [{ type: 'set', path: LOG, text: theirs }] },
+  ] });
+  const r = run(d);
+  assert.equal(r.out.result, 'recorded');
+  assert.equal(r.file().toString(), theirs + E + '\n');
+});
+
+const SRCC = '/shared/projects/old/activity/activity-log.jsonl';
+const PRIVC = 'id:PRIV/activity/activity-log.jsonl';
+const carryArgs = { mode: 'carry', source: SRCC, log: PRIVC, project_base: 'id:PRIV', tier: 'private' };
+
+test('skip_confirm (carry) makes no delayed read per line', () => {
+  const d = setup({ files: { [SRCC]: line(1) + '\n', [PRIVC]: '' }, dirs: ['id:PRIV', 'id:PRIV/activity'] });
+  const r = run(d, carryArgs, { entry: null, lineFile: undefined });
+  assert.equal(r.out.carried, 1);
+  // src read, priv read, append (stat, read, write, read-back) = 4 reads, plus the one end read = 5
+  assert.equal(r.state.calls.filter((c) => c.tool === 'aifs_read').length, 5);
+});
+
+
+test('carry: a carried line that vanishes before the end check is re-carried once', () => {
+  // reads: #1 source, #2 private, #3 the log (append), write, #4 read-back (sees E); after #4 the
+  // private log loses the carried line; #5 (the end read) must notice and re-carry it once.
+  const d = setup({ files: { [SRCC]: line(1) + '\n', [PRIVC]: line(9) + '\n' }, dirs: ['id:PRIV', 'id:PRIV/activity'],
+    hooks: [{ tool: 'aifs_read', nth: 4, when: 'after', actions: [{ type: 'set', path: PRIVC, text: line(9) + '\n' }] }] });
+  const r = run(d, carryArgs, { entry: null, lineFile: undefined });
+  assert.equal(r.out.result, 'carried');
+  assert.equal(r.out.carried, 1);
+  assert.deepEqual(r.out.failed, []);
+  assert.equal(writes(r.state), 2);
+  assert.equal(r.file(PRIVC).toString(), line(9) + '\n' + line(1) + '\n');
+});
+
+test('carry: failed and already lines are never re-carried by the end check', () => {
+  // source l1 (already in private), l2 (its write is refused), l3 (carried). Before the end read the
+  // private log loses l1; the end check must re-check only l3.
+  const d = setup({ files: { [SRCC]: line(1) + '\n' + line(2) + '\n' + line(3) + '\n', [PRIVC]: line(1) + '\n' }, dirs: ['id:PRIV', 'id:PRIV/activity'],
+    hooks: [{ tool: 'aifs_write', nth: 1, when: 'before', actions: [{ type: 'error', code: 'ACCESS_DENIED' }] }] });
+  const st = JSON.parse(fs.readFileSync(path.join(d, 'state.json'), 'utf8'));
+  // reads: #1 src, #2 priv, l2: #3 log, refused re-read #4; l3: #5 log, write, #6 read-back; #7 end read
+  st.hooks.push({ tool: 'aifs_read', nth: 7, when: 'before', actions: [{ type: 'set', path: PRIVC, text: line(3) + '\n' }] });
+  fs.writeFileSync(path.join(d, 'state.json'), JSON.stringify(st));
+  const r = run(d, carryArgs, { entry: null, lineFile: undefined });
+  assert.equal(r.out.carried, 1);
+  assert.equal(r.out.already, 1);
+  assert.equal(r.out.failed.length, 1);
+  assert.equal(r.out.failed[0].line, 2);
+  assert.equal(writes(r.state), 2); // the refused l2 attempt and l3; no re-carry write
+  assert.equal(r.file(PRIVC).toString(), line(3) + '\n');
+});
+
+test('a later pass that finds E after this run wrote still gets the delayed check', () => {
+  // the write lands but reports BACKEND_ERROR; both read-backs are stale (no E), so the run retries;
+  // the next pass finds E and must still do the delayed confirmation read before "recorded".
+  const d = setup({ files: { [LOG]: logOf(1) }, hooks: [
+    { tool: 'aifs_write', nth: 1, when: 'after', actions: [{ type: 'error_after', code: 'BACKEND_ERROR' }] },
+    { tool: 'aifs_read', nth: 3, when: 'after', actions: [{ type: 'stale' }] },
+    { tool: 'aifs_read', nth: 4, when: 'after', actions: [{ type: 'stale' }] },
+  ] });
+  const r = run(d);
+  assert.equal(r.out.result, 'recorded');
+  assert.equal(writes(r.state), 1);
+  // #1 project.md, #2 log, #3 and #4 stale read-backs, #5 next pass finds E, #6 delayed confirmation
+  assert.equal(r.state.calls.filter((c) => c.tool === 'aifs_read').length, 6);
+  assert.equal(r.file().toString(), logOf(1) + E + '\n');
+});
+
+test('carry: end read failing twice → failed entry with line null (post_read_failed)', () => {
+  // reads: #1 src, #2 priv, #3 log, write, #4 read-back, #5 end read, #6 its retry
+  const d = setup({ files: { [SRCC]: line(1) + '\n', [PRIVC]: '' }, dirs: ['id:PRIV', 'id:PRIV/activity'],
+    hooks: [5, 6].map((n) => ({ tool: 'aifs_read', nth: n, when: 'before', actions: [{ type: 'error', code: 'BACKEND_ERROR' }] })) });
+  const r = run(d, carryArgs, { entry: null, lineFile: undefined });
+  assert.equal(r.out.carried, 1);
+  assert.deepEqual(r.out.failed, [{ line: null, reason: 'post_read_failed', notices: [] }]);
+});

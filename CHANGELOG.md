@@ -29,7 +29,7 @@ Format: [MAJOR.MINOR.PATCH] — YYYY-MM-DD
 - **Action-item saves retry up to 5 times** on a conflict instead of once.
 
 ### Known limitations
-- On Google Drive the adapter's revision check and write are separate calls, so two writes landing at almost the same moment can still lose one. The append script narrows this for log entries by reading back after every write; action-item saves are as before. Creating a missing log can't be guarded on either backend. Recorded for a later adapter release.
+- On Google Drive the adapter's revision check and write are separate calls, so two writes landing at almost the same moment can still lose one. The append script narrows this for log entries by reading back after every write and again about seven seconds later (each entry takes that much longer); action-item saves are as before. Creating a missing log can't be guarded on either backend. Recorded for a later adapter release.
 
 ## [4.4.3] — 2026-10-17 — standards.md citations re-pointed
 

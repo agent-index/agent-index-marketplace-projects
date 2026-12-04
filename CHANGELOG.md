@@ -6,7 +6,7 @@ Format: [MAJOR.MINOR.PATCH] — YYYY-MM-DD
 
 ---
 
-## [4.5.0] — <RELEASE_DATE> — safe activity-log appends
+## [4.5.0] — 2026-12-03 — safe activity-log appends
 
 **MINOR — needs filesystem adapter gdrive 2.12.0 / onedrive 2.8.0** (`requires_adapter`). Based on projects#5 by Kallista Salak (CI-027), completed by agent-index (collections batch 2026-11, design record in the maintainers' `collections-2611/` folder).
 

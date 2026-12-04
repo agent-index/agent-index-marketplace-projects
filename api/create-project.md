@@ -1,7 +1,7 @@
 ---
 name: create-project
 type: task
-version: 4.4.3
+version: 4.4.4
 collection: projects
 description: Creates a new project — org-public by default (the org commons; every member can see and contribute) or private (the member's own My Drive, invisible until shared) — including ownership, brief, milestones, team members, roles, optional comms channel, and project tracking directories. Org-public projects get a discovery pointer; private ones don't until shared.
 stateful: false
@@ -64,7 +64,7 @@ Run once per project at project inception. Not repeatable for the same project �
 
 ### Step 1: Read Org Configuration
 
-Read `collection-setup-responses.md` from the collection's setup directory on the remote filesystem via `aifs_read`. Also read the local `member-index.json` for `member_hash` and **`member_folder_id`** (missing → "Your private member space isn't set up — run `@ai:update` and retry." Halt; self-provisioning, core 3.9.0+). Extract from setup responses:
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read`. Also read the local `member-index.json` for `member_hash` and **`member_folder_id`** (missing → "Your private member space isn't set up — run `@ai:update` and retry." Halt; self-provisioning, core 3.9.0+). Extract from setup responses:
 - `projects_default_visibility` — `org_public_first` (default) | `ask` | `private_first` — shapes the Step 1.5 prompt
 - `ideas_default_visibility` — used by create-idea, read here for the confirmation summary
 - `roles_config` — how roles are handled (`org-mandated`, `org-suggested`, or `project-defined`)
@@ -449,7 +449,7 @@ On confirmation:
 5. If comms channel is enabled for this project: attempt to create the channel on the configured platform.
 
    **For Slack (`comms_platform` is `slack`):**
-   Use the bundled `create_channel.py` script in `apps/slack-channel-creator/`. Read `slack_user_token_path` from `collection-setup-responses.md`. Run:
+   Use the bundled `create_channel.py` script in `apps/slack-channel-creator/`. Read `slack_user_token_path` from `/projects/setup/collection-setup-responses.md`. Run:
 
    ```bash
    python {apps_path}/slack-channel-creator/create_channel.py \
@@ -474,7 +474,7 @@ On confirmation:
    - **If the connector is not available:** do not fail. Record the channel as pending: "Channel creation is enabled but I can't reach {comms_platform} right now. The channel `#{channel_name}` is noted as pending — you can create it later via '@ai:edit-project'." Set `comms_channel.status: pending` in the project record.
    - **If channel creation succeeds:** set `comms_channel.status: active` in the project record. Confirm: "Channel `#{channel_name}` has been created on {comms_platform} and {N} members have been invited."
 
-6. If `activity_log_enabled`: append the first activity log entry to `{project}/activity/activity-log.jsonl`:
+6. If `activity_log_enabled`: append the first activity log entry to `{project}/activity/activity-log.jsonl` (follow `/projects/internal/activity-log-append.md` § "Running the append"):
    ```json
    {
      "timestamp": "{ISO 8601}",
@@ -515,6 +515,10 @@ No step is a hard blocker. Even when the org admin has marked a feature as "requ
 
 The discovery pointer must always be valid JSON after writing (parse-and-serialize, never string substitution). Pointers are overwrite-only (soft conventions); this task only ever CREATES a pointer for an org-public project — it never deletes or modifies existing index entries.
 
+### Activity-log results
+
+Every append is run as `/projects/internal/activity-log-append.md` § "Running the append" describes, and returns a result (§ "Results"). A result other than *recorded* or *created* never stops this task: carry on and collect the results. At the end of the task, before any hand-off to another task, tell the member once, as § "Reporting to the member" sets out: first the entries not added or not confirmed, then any notices on entries that were added.
+
 ### Constraints
 
 Never write to the filesystem before the Step 9 confirmation. All writes happen together after explicit confirmation.
@@ -549,7 +553,7 @@ If three claim attempts all lose the race: stop retrying and ask the member to c
 
 If the member sets no prefix and later wants one: `edit-project` offers it, provided the project has not yet issued an action item (`action-item-prefix-rules.md` §8).
 
-If collection-setup-responses.md cannot be read: halt with "The Projects collection setup information couldn't be read. Try '@ai:setup' to check your installation, or contact your org admin."
+If `/projects/setup/collection-setup-responses.md` cannot be read: halt with "The Projects collection setup information couldn't be read. Try '@ai:setup' to check your installation, or contact your org admin."
 
 If the member provides stakeholder names for the brief that partially match multiple registry entries: use the same disambiguation flow as Step 3 — present all matches and ask for clarification.
 

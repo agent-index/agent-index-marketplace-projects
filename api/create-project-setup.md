@@ -17,7 +17,7 @@ This setup takes about one minute. It connects your create-project task to your 
 
 ## Pre-Setup Checks
 
-- `collection-setup-responses.md` is readable → if not: "The Projects collection hasn't been fully configured by your org admin yet. Contact them to complete collection setup before you can install this task."
+- `/projects/setup/collection-setup-responses.md` is readable → if not: "The Projects collection hasn't been fully configured by your org admin yet. Contact them to complete collection setup before you can install this task."
 - The commons `/shared/projects/` is readable → if not: auth-retry guidance, then '@ai:member-bootstrap'.
 - `member_folder_id` present in `member-index.json` (needed for private-tier creation) → if missing: note that '@ai:update' self-provisions it.
 

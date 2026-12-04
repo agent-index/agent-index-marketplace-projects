@@ -1,7 +1,7 @@
 ---
 name: transition-project
 type: task
-version: 4.3.2
+version: 4.3.3
 collection: projects
 description: Move a project between visibility tiers. Private → org-public copies the whole project (record, action items, decisions, ideas/, artifacts/, activity) into the org commons — the org gains custody; roster grants become moot. Org-public → private copies it into the owner's My Drive and leaves an archived stub in the commons (members can't delete /shared — and going private does not un-publish what the org already saw). Owner-only; the pointer is overwritten to match.
 stateful: false
@@ -43,7 +43,7 @@ No writes before explicit confirmation.
 ### Step 3A: Private → org-public
 
 1. Recursively copy `id:{folder_id}/` → `/shared/projects/{slug}/` (materialize each destination directory with a `.keep` before `aifs_copy` — copy does NOT auto-create parents; read+write fallback per file). Slug collision in the commons → halt (never overwrite another project).
-2. Update the copied `project.md`: `visibility: org_public`. Append `transitioned_to_org_public` activity event.
+2. Update the copied `project.md`: `visibility: org_public`. Append `transitioned_to_org_public` activity event (`/projects/internal/activity-log-append.md` § "Running the append").
 3. **Overwrite/create the pointer:** `scope: "org_public"`, `location: {"path": …, "folder_id": "{commons folder id from aifs_stat}"}` (`publicptrid`, finding 49 — members on Google Drive open org-public projects by id), and carry `action_item_prefix` from the project record (4.2 — the pointer is the cheap availability scan surface; a project whose prefix is missing from its pointer is invisible to the next member's collision check).
 3a. **Prefix registry (4.2):** update `/shared/prefix-registry/{PREFIX}.json` — set `"visibility": "org_public"` and **add `project_slug`**. The claim itself is unchanged; only its disclosure level changes. If the project has **no** prefix, offer one now: it has just become discoverable, and this is the natural moment (`action-item-prefix-rules.md` §3–§7). If it has already issued `AI-` items, the lock applies — do not offer (§8).
 4. Mark the My Drive original `moved-to-org` (stub) or owner deletes it (their space — offer both).
@@ -51,7 +51,7 @@ No writes before explicit confirmation.
 
 ### Step 3B: Org-public → private
 
-1. Recursively copy `/shared/projects/{slug}/` → `id:{member_folder_id}/projects/{slug}/`; `aifs_stat` → new `project_folder_id` and its `drive_id` (record both in project.md frontmatter as `folder_id` and `item_drive_id`).
+1. Just before copying, `aifs_stat` the commons `action-items.json` and `activity/activity-log.jsonl` and keep their revisions (`rev_ai0`, `rev_log0`; a file that is absent, or has no usable revision, is noted as such). Recursively copy `/shared/projects/{slug}/` → `id:{member_folder_id}/projects/{slug}/`; `aifs_stat` → new `project_folder_id` and its `drive_id` (record both in project.md frontmatter as `folder_id` and `item_drive_id`).
 2. Update the private `project.md`: `visibility: private`. (The `transitioned_to_private` event is appended in 3B.4, once the pointer has flipped — not before the gate.)
 3. **Re-grant the roster** (decision 5).
 
@@ -70,15 +70,26 @@ No writes before explicit confirmation.
    Never remove someone from the roster because their row was declined or the run was cancelled.
 
    Then write the private `project.md` roster: the kept people whose rows were satisfied (with their registry `member_hash`/`email`, or the owner-given email).
-4. **Overwrite the pointer:** `scope` = `{"collaborators": [ … ]}` listing only the satisfied 3B.3 rows, or `"private"` if the owner kept nobody; `location: {"folder_id": …, "item_drive_id": …}` (from the 3B.1 stat). Carry `action_item_prefix` (4.2). Then append the `transitioned_to_private` activity event to the private copy.
+4. **Overwrite the pointer:** `scope` = `{"collaborators": [ … ]}` listing only the satisfied 3B.3 rows, or `"private"` if the owner kept nobody; `location: {"folder_id": …, "item_drive_id": …}` (from the 3B.1 stat). Carry `action_item_prefix` (4.2). Then append the `transitioned_to_private` activity event to the private copy (`/projects/internal/activity-log-append.md` § "Running the append", `tier: private`).
 4a. **Prefix registry (4.2):** set `"visibility": "private"` and **remove `project_slug`**. Note the rationale differs from a never-public project: the org has already seen this project and an archived stub remains in the commons, so this is not concealment — it is keeping the registry's disclosure consistent with the project's current tier, so the entry never implies a live commons location that no longer holds data. **The claim is retained** — items already issued under this prefix keep resolving (`action-item-prefix-rules.md` §10).
-5. **Archive the commons original** (cannot delete): overwrite `project.md` with the stub `{"slug","name","status":"archived-moved-private","moved":"{ISO}","see":"projects-index pointer"}`; reduce data files to stubs likewise (action-items.json → `{"moved":true}` etc.; stub `action-items.json` with `if_revision` = the commons file's revision from an `aifs_stat` taken just before 3B.1 copied it, so a write that landed after the copy is caught instead of destroyed — on `REVISION_CONFLICT` re-copy that file to the private copy once, then stub with the fresh revision; a second conflict → stop and tell the member — `manage-action-items` § "Writing `action-items.json`", bug `20260921-8d20ea22-202128-c7e9`) so full data doesn't linger in the commons; append a final activity event. Listing tasks filter the status.
+5. **Archive the commons original** (cannot delete): overwrite `project.md` with the stub `{"slug","name","status":"archived-moved-private","moved":"{ISO}","see":"projects-index pointer"}`, and reduce the other data files to stubs likewise, so full data doesn't linger in the commons. Listing tasks filter the status. Two files are guarded, because members can still write them until the pointer flipped at 3B.4:
+   - **`action-items.json`:** stub it (`{"moved":true}`) with `if_revision: rev_ai0`, so a write that landed after the copy is caught instead of destroyed. On `REVISION_CONFLICT`, re-copy that file to the private copy, then stub with the fresh revision; retry up to 5 times, then stop and tell the member (`manage-action-items` § "Writing `action-items.json`", bug `20260921-8d20ea22-202128-c7e9`). Known window: once the pointer has flipped, roster members can edit the private `action-items.json`, and a re-copy here overwrites those edits.
+   - **The activity log** (only if it existed at 3B.1; if it was absent or had no usable revision then, `aifs_stat` it again now: still absent → nothing to do; present → go straight to step 2 below):
+     1. Write the stub `{"moved":true,"status":"archived-moved-private","moved_at":"{ISO}","see":"projects-index pointer"}` followed by a newline, with `if_revision: rev_log0`. Refused → stop (step 3). Maybe landed (any error other than a conflict or a refusal) → re-read the commons log: it is the stub → done; neither the stub nor a valid log (a torn stub) → stop with the torn-stub wording in step 3; the re-read fails → stop (step 3); otherwise treat as a conflict.
+     2. On `REVISION_CONFLICT` (up to 5 times): `aifs_stat` the commons log for a fresh revision (a failed stat or no usable revision → stop, step 3). Run the append script in **carry mode** (`/projects/internal/activity-log-append.md` § "Running the append"; args `mode: "carry"`, `source`: the commons log, `log`: the private log, `project_base`: the private project folder, `tier: "private"`), which adds every commons entry the private log lacks, one at a time, after the `transitioned_to_private` entry. `already_archived` → done, no re-stub. `carried` with empty `failed` and `bad_source_lines` → retry the stub with the fresh revision. Any other output, or none → stop.
+     3. Stopped → leave the commons log as it is (all its entries are still there). Step 4 says: "The old copy of the activity log in the org commons wasn't archived; its entries are all still there. Want me to try archiving it again now?" and, on yes, repeats steps 2 and 3 here (a fresh stat, carry, stub). After a torn stub, say instead: "The old copy of the activity log in the org commons was damaged while being archived; its entries are safe in the project's private log. {fixer} can delete or restore the old copy." Re-running the whole transition wouldn't help, because the project is already private.
+
+   The move is recorded once, by 3B.4's `transitioned_to_private` entry; there is no separate final event.
 
 ### Step 4: Confirm
 
-New tier, what changed, follow-on verbs.
+New tier, what changed, follow-on verbs, then the activity-log report (Directives § "Activity-log results") and any 3B.5 archiving message.
 
 ## Directives
+
+### Activity-log results
+
+Every append is run as `/projects/internal/activity-log-append.md` § "Running the append" describes, and returns a result (§ "Results"). A result other than *recorded* or *created* never stops this task: carry on and collect the results. At the end of the task, before any hand-off to another task, tell the member once, as § "Reporting to the member" sets out: first the entries not added or not confirmed, then any notices on entries that were added.
 
 ### Constraints
 

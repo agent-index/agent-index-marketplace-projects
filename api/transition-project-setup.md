@@ -13,7 +13,7 @@ upgrade_compatible: true
 Validates that the collection is installed and the member's private space exists. No member-specific configuration.
 
 ## Pre-Setup Checks
-- Collection installed (setup responses present)
+- Collection installed (`/projects/setup/collection-setup-responses.md` readable)
 - `member_folder_id` present in `member-index.json` (if missing, `@ai:update` self-provisions)
 
 ## Parameters

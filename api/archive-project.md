@@ -1,7 +1,7 @@
 ---
 name: archive-project
 type: task
-version: 4.0.1
+version: 4.0.2
 collection: projects
 description: Archives an active project, marking it as no longer relevant and making it read-only. Optionally archives the project's comms channel. Archived projects remain in the shared registry but cannot be edited.
 stateful: false
@@ -73,7 +73,7 @@ Accept any string or skip. This becomes the `archive_note` field in `project.md`
 
 ### Step 3: Comms Channel Handling
 
-Read `collection-setup-responses.md` via `aifs_read` to get `comms_channel_enabled` and `comms_channel_archive_on_project_archive`.
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get `comms_channel_enabled` and `comms_channel_archive_on_project_archive`.
 
 Check the project's `comms_channel` field in `project.md`. If the project has an active channel (`comms_channel.enabled: true` and `comms_channel.status: active`):
 

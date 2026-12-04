@@ -1,0 +1,6 @@
+{
+  "name": "activity-log-append",
+  "private": true,
+  "type": "module",
+  "description": "Safe append to a projects activity log (bug 5106). No dependencies."
+}

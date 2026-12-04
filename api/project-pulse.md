@@ -1,7 +1,7 @@
 ---
 name: project-pulse
 type: task
-version: 4.2.1
+version: 4.2.2
 collection: projects
 description: Status report generation and conversational Q&A about a project. Synthesizes activity logs, action items, decisions, milestones, ideas, and the project brief into coherent views for stakeholders and managers.
 stateful: false
@@ -46,7 +46,7 @@ On demand, whenever a stakeholder or manager wants a project update. Can be run 
 
 ### Step 1: Read Configuration and Load Project Context
 
-Read `collection-setup-responses.md` via `aifs_read` to get feature flags, especially `project_pulse_enabled` and `project_pulse_report_sections`.
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get feature flags, especially `project_pulse_enabled` and `project_pulse_report_sections`.
 
 **Tier resolution (4.0):** read local `member-index.json`; resolve the project via `/shared/projects-index/` or the member's own private projects → base path (org-public = commons path; a shared-private project lives on the owner's drive → open via the cross-drive anchor `id:{item_drive_id}:{folder_id}/` when the pointer carries `item_drive_id`, bare `id:{folder_id}/` fallback for pre-C.1.3 pointers and own-drive projects; C.1.3 `crossdriveread`, OneDrive parity, harmless on gdrive). Reads are tier-mechanical (the member sees only projects they can access). The generated report is project-record material (design decision 4): written to the project's `artifacts/` by default — it inherits the project's tier structurally, NO prompt. If the member explicitly asks to share the report beyond the project's audience, that is the widening-override flow (explicit warning + hygiene pointer; see update-project's artifact placement rule).
 
@@ -123,7 +123,7 @@ Present the report to the member:
 >
 > Save this report?
 
-If yes: write to `{project}/artifacts/status-reports/{today}-status-report.md`. Log to activity log.
+If yes: write to `{project}/artifacts/status-reports/{today}-status-report.md`. Log to activity log (`/projects/internal/activity-log-append.md` § "Running the append").
 
 ---
 
@@ -162,6 +162,10 @@ In report mode: be comprehensive but concise. A status report that takes 10 minu
 In conversational mode: be specific, precise, and direct. Stakeholders asking project questions want answers, not caveats. If the data says Sarah completed the API work on March 19, say that — don't hedge with "it appears that."
 
 When the data reveals problems (blocked items, overdue milestones, no recent activity), surface them clearly. Don't soften bad news in a way that obscures it. "The API integration has been blocked for 6 days waiting on Sarah's review" is more useful than "there may be some delays in the API area."
+
+### Activity-log results
+
+Every append is run as `/projects/internal/activity-log-append.md` § "Running the append" describes, and returns a result (§ "Results"). A result other than *recorded* or *created* never stops this task: carry on and collect the results. At the end of the task, before any hand-off to another task, tell the member once, as § "Reporting to the member" sets out: first the entries not added or not confirmed, then any notices on entries that were added.
 
 ### Constraints
 

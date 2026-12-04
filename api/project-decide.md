@@ -1,7 +1,7 @@
 ---
 name: project-decide
 type: task
-version: 4.0.1
+version: 4.0.2
 collection: projects
 description: Records an official project decision with rationale, source ideas, and spawned action items. Decisions are the authoritative record of why the team is doing something.
 stateful: false
@@ -45,7 +45,7 @@ On demand, whenever a project direction is set, an approach is chosen, or a sign
 
 ### Step 1: Read Configuration and Identify Project
 
-Read `collection-setup-responses.md` via `aifs_read` to get feature flags.
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get feature flags.
 
 **Tier resolution (4.0):** read local `member-index.json`; resolve the project via `/shared/projects-index/` or the member's own private projects → base path. Decisions are project-record material (design decision 4): they live under the project's `decisions/`, tier follows the project, NO per-item prompts; commons writes are attributed.
 
@@ -137,7 +137,7 @@ On confirmation:
 
 2. If action items were collected: create each in `{project}/action-items.json` with `source: { "type": "decision", "decision": "{slug}" }` — one write for all of them (revision-aware: `manage-action-items` § "Writing `action-items.json`", bug `20260921-8d20ea22-202128-c7e9`).
 
-3. Append to `{project}/activity/activity-log.jsonl`:
+3. Append to `{project}/activity/activity-log.jsonl` (follow `/projects/internal/activity-log-append.md` § "Running the append"):
    ```json
    {
      "timestamp": "{ISO 8601}",
@@ -164,6 +164,10 @@ On confirmation:
 Decisions should feel weighty but not burdensome. The rationale is the most valuable part — push gently for it. A decision without rationale is a decree; a decision with rationale is institutional knowledge.
 
 If the member is recording a decision that came out of a meeting or discussion, help them capture the key points without requiring a transcript. "What were the main alternatives considered?" and "What tipped the balance toward this choice?" are good prompts.
+
+### Activity-log results
+
+Every append is run as `/projects/internal/activity-log-append.md` § "Running the append" describes, and returns a result (§ "Results"). A result other than *recorded* or *created* never stops this task: carry on and collect the results. At the end of the task, before any hand-off to another task, tell the member once, as § "Reporting to the member" sets out: first the entries not added or not confirmed, then any notices on entries that were added.
 
 ### Constraints
 

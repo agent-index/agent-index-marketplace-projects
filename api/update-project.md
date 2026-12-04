@@ -1,7 +1,7 @@
 ---
 name: update-project
 type: task
-version: 4.1.1
+version: 4.1.2
 collection: projects
 description: The primary input mechanism for project updates — share progress, report blockers, update action items, and log what's happening. Lightweight and conversational.
 stateful: false
@@ -41,7 +41,7 @@ On demand, whenever a member has something to report. Designed for frequent, lig
 
 ### Step 1: Read Configuration and Identify Project
 
-Read `collection-setup-responses.md` via `aifs_read` to get `activity_log_enabled`, `action_items_enabled`. Read local `member-index.json` for `member_hash` + `member_folder_id`.
+Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get `activity_log_enabled`, `action_items_enabled`. Read local `member-index.json` for `member_hash` + `member_folder_id`.
 
 **Tier resolution (4.0):** resolve the project via `/shared/projects-index/` or the member's own private projects → base path (org-public = commons path; private = the cross-drive anchor `id:{item_drive_id}:{folder_id}/` when the pointer carries `item_drive_id` — a shared-private project lives on the owner's drive, C.1.3 `crossdriveread` — falling back to the bare `id:{folder_id}/` for older pointers and for the member's OWN private projects on their own drive; the qualified form is OneDrive parity and harmless on gdrive). Write authority is tier-mechanical (org-public = any member, activity-attributed; private = owner/collaborators). `projects-manifest.json` is retired.
 
@@ -105,7 +105,22 @@ Wait for the member to confirm, adjust, or add more.
 
 On confirmation:
 
-1. If `activity_log_enabled`: append to `{project}/activity/activity-log.jsonl`:
+1. If `action_items_enabled` and the member confirmed action item changes, apply them in one write of `action-items.json` (revision-aware: `manage-action-items` § "Writing `action-items.json`", bug `20260921-8d20ea22-202128-c7e9`):
+   - Mark completed items as `completed` with `completed_date: {today}` and append an update entry
+   - Mark blocked items as `blocked` with a note about the blocker
+   - Create new action items with owners, descriptions, and source referencing this update
+   - For any newly unblocked downstream items (items that were `blocked_by` a now-completed item): update their status and note: "{action item title} is now unblocked — {owner} can proceed."
+
+   If this save stops (someone else kept updating the action items), steps 2 and 3 still run; note it for the step 4 message.
+
+2. Update `{project}/state/current-state.md`:
+   - Update the `Last Updated` timestamp
+   - Increment `Session Count`
+   - Update the `Status` one-liner based on the latest state
+   - Update `Last Session Summary` with a concise account of this update
+   - Update `Open Items` to reflect any changes
+
+3. If `activity_log_enabled`: append the progress note to `{project}/activity/activity-log.jsonl` (follow `/projects/internal/activity-log-append.md` § "Running the append"). Build it **after** step 1, so `completed_items` and `new_items_created` list only the action items actually saved (a save conflict can change a new item's ID):
    ```json
    {
      "timestamp": "{ISO 8601}",
@@ -122,20 +137,7 @@ On confirmation:
    }
    ```
 
-2. If `action_items_enabled` and the member confirmed action item changes, apply them in one write of `action-items.json` (revision-aware: `manage-action-items` § "Writing `action-items.json`", bug `20260921-8d20ea22-202128-c7e9`):
-   - Mark completed items as `completed` with `completed_date: {today}` and append an update entry
-   - Mark blocked items as `blocked` with a note about the blocker
-   - Create new action items with owners, descriptions, and source referencing this update
-   - For any newly unblocked downstream items (items that were `blocked_by` a now-completed item): update their status and note: "{action item title} is now unblocked — {owner} can proceed."
-
-3. Update `{project}/state/current-state.md`:
-   - Update the `Last Updated` timestamp
-   - Increment `Session Count`
-   - Update the `Status` one-liner based on the latest state
-   - Update `Last Session Summary` with a concise account of this update
-   - Update `Open Items` to reflect any changes
-
-4. Confirm to member:
+4. Confirm to member. **If the progress note (step 3) wasn't recorded,** the note *is* the member's update (`current-state.md` keeps only a summary the next update replaces), so never say the update was recorded. Say instead: "I saved {only what was actually saved: your action-item changes, {project}'s current status}, but your progress note wasn't added to the activity log: {reason phrase}. Here's what it said: {entry text}." Offer "Want me to try adding just the note again now?" when the reason allows a retry (`/projects/internal/activity-log-append.md` § "Results"); a retry reruns only the append, with the same args file, never the whole update. Otherwise:
    > "Update recorded for '{project name}'."
    > {if action items completed}: "Marked {N} action items as done."
    > {if new action items created}: "Created {N} new action items."
@@ -155,6 +157,10 @@ When suggesting new action items extracted from the update, be conservative. Onl
 
 Keep the whole interaction under 2-3 minutes for a typical update. This task succeeds by being fast enough that people actually use it.
 
+### Activity-log results
+
+Every append is run as `/projects/internal/activity-log-append.md` § "Running the append" describes, and returns a result (§ "Results"). A result other than *recorded* or *created* never stops this task: carry on and collect the results. At the end of the task, before any hand-off to another task, tell the member once, as § "Reporting to the member" sets out: first the entries not added or not confirmed, then any notices on entries that were added.
+
 ### Constraints
 
 Never create action items without member confirmation. Extracted candidates are always suggestions.
@@ -165,7 +171,7 @@ Never log the full conversational transcript. The activity log captures structur
 
 ### Edge Cases
 
-If the project has no activity log yet (predates tracking features): create `{project}/activity/activity-log.jsonl` on first use.
+If the project has no activity log yet (predates tracking features): the append script creates `{project}/activity/activity-log.jsonl` with the first entry (`/projects/internal/activity-log-append.md` § "Running the append").
 
 If the project has no action-items.json yet: initialize it on first use.
 

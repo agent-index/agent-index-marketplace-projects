@@ -1,7 +1,7 @@
 ---
 name: create-project
 type: task
-version: 4.4.4
+version: 4.5.0
 collection: projects
 description: Creates a new project — org-public by default (the org commons; every member can see and contribute) or private (the member's own My Drive, invisible until shared) — including ownership, brief, milestones, team members, roles, optional comms channel, and project tracking directories. Org-public projects get a discovery pointer; private ones don't until shared.
 stateful: false
@@ -61,6 +61,12 @@ Run once per project at project inception. Not repeatable for the same project �
 ---
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
+---
 
 ### Step 1: Read Org Configuration
 
@@ -147,7 +153,7 @@ Then ask: "Who is the project manager? This can be the same person as the owner,
 
 For each person named (owner, PM), resolve their identity against the members registry:
 
-1. Read the members registry by id anchor — org-config `resource_ids.members_registry` → `aifs_read("id:{members_registry_id}")` (org-config is read by `id:{org_config_id}` from local `agent-index.json`). OneDrive (local `agent-index.json` `remote_filesystem.backend`): read `/org-config.json` and `/members-registry.json` by path instead — a bare `id:` resolves against your own drive there (core `runtime-reference.md` § "Addressing: Owned Content and Sharing", finding 63). On gdrive, don't read `/members-registry.json` by path: a member who isn't a Drive member of the org root gets `FILE_NOT_FOUND` there.
+1. Read the members registry: `aifs_read("/members-registry.json")`.
 2. Search for a match by `display_name` (case-insensitive partial match is acceptable — e.g., "Bill" matches "Bill Smith")
 3. If exactly one match is found: confirm with the member — "That's {display_name} ({email}), correct?" If confirmed, record the person as a **registered member** with their `member_hash`, `display_name`, and `email`.
 4. If multiple matches are found: present all matches and ask the member to clarify which person they mean.
@@ -246,7 +252,7 @@ If the member wants to add members now:
 - Ask for a name and role assignment, one at a time
 - Role must be selected from the confirmed roles list from Step 6
 - For each person named, resolve their identity against the members registry using the same process as Step 3:
-  1. Search the members registry (read by id anchor, as in Step 3) by `display_name` (case-insensitive partial match)
+  1. Search `/members-registry.json` by `display_name` (case-insensitive partial match)
   2. If exactly one match: confirm — "That's {display_name} ({email}), correct?" If confirmed, record as a registered member with `member_hash`, `display_name`, and `email`.
   3. If multiple matches: present all and ask for clarification.
   4. If no match: record as unregistered with the provided name. Note: "{name} isn't in the org's member registry yet. I'll add them by name for now — once they're set up in agent-index, you can link their full identity via '@ai:edit-project'."
@@ -432,7 +438,7 @@ On confirmation:
        "owner": "{owner display_name}", "owner_hash": "{member_hash}",
        "status": "active", "scope": "org_public",
        "action_item_prefix": "{PREFIX, or null if none set}",
-       "location": {"path": "/shared/projects/{slug}/", "folder_id": "{the commons project folder's Drive id — aifs_stat after creating it; members on Google Drive open org-public projects by id (publicptrid, finding 49)}"},
+       "location": {"path": "/shared/projects/{slug}/", "folder_id": "{the commons project folder's Drive id — aifs_stat after creating it; folder_id is still written for older readers; readers open an org-public project by location.path on every backend}"},
        "created": "{today}", "last_updated": "{ISO}", "owner_departed": false
      }
      ```

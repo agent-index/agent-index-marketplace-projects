@@ -1,7 +1,7 @@
 ---
 name: transition-project
 type: task
-version: 4.3.3
+version: 4.4.0
 collection: projects
 description: Move a project between visibility tiers. Private → org-public copies the whole project (record, action items, decisions, ideas/, artifacts/, activity) into the org commons — the org gains custody; roster grants become moot. Org-public → private copies it into the owner's My Drive and leaves an archived stub in the commons (members can't delete /shared — and going private does not un-publish what the org already saw). Owner-only; the pointer is overwritten to match.
 stateful: false
@@ -11,10 +11,12 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
 reads_from: "/shared/projects/, id:{member_folder_id}/projects/, /shared/projects-index/"
 writes_to: "/shared/projects/, id:{member_folder_id}/projects/, /shared/projects-index/"
 ---
+
+<!-- check22-owned-ids: project_folder_id -->
 
 ## About This Task
 
@@ -27,6 +29,10 @@ Transition Project moves a project between the two tiers (design decisions 1/8; 
 Owner-only. For ownerless legacy org-public projects, the admin may run it with explicit confirmation.
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
 ### Step 1: Resolve + authority
 
@@ -42,12 +48,12 @@ No writes before explicit confirmation.
 
 ### Step 3A: Private → org-public
 
-1. Recursively copy `id:{folder_id}/` → `/shared/projects/{slug}/` (materialize each destination directory with a `.keep` before `aifs_copy` — copy does NOT auto-create parents; read+write fallback per file). Slug collision in the commons → halt (never overwrite another project).
+1. Recursively copy `id:{folder_id}/` → `/shared/projects/{slug}/` (materialize each destination directory with a `.keep` before `aifs_copy` — copy does NOT auto-create parents; read+write fallback per file). Slug collision in the commons → halt (never overwrite another project). <!-- check22-allow:owned-content -->
 2. Update the copied `project.md`: `visibility: org_public`. Append `transitioned_to_org_public` activity event (`/projects/internal/activity-log-append.md` § "Running the append").
-3. **Overwrite/create the pointer:** `scope: "org_public"`, `location: {"path": …, "folder_id": "{commons folder id from aifs_stat}"}` (`publicptrid`, finding 49 — members on Google Drive open org-public projects by id), and carry `action_item_prefix` from the project record (4.2 — the pointer is the cheap availability scan surface; a project whose prefix is missing from its pointer is invisible to the next member's collision check).
+3. **Overwrite/create the pointer:** `scope: "org_public"`, `location: {"path": …, "folder_id": "{commons folder id from aifs_stat}"}` (`folder_id` is still written for older readers; readers open an org-public project by `location.path` on every backend), and carry `action_item_prefix` from the project record (4.2 — the pointer is the cheap availability scan surface; a project whose prefix is missing from its pointer is invisible to the next member's collision check).
 3a. **Prefix registry (4.2):** update `/shared/prefix-registry/{PREFIX}.json` — set `"visibility": "org_public"` and **add `project_slug`**. The claim itself is unchanged; only its disclosure level changes. If the project has **no** prefix, offer one now: it has just become discoverable, and this is the natural moment (`action-item-prefix-rules.md` §3–§7). If it has already issued `AI-` items, the lock applies — do not offer (§8).
 4. Mark the My Drive original `moved-to-org` (stub) or owner deletes it (their space — offer both).
-5. Offer (not force) revocation of the now-moot roster grants: `unshare` changes through the permission-changes procedure, one per grantee shown by a fresh `aifs_get_permissions(id:{folder_id})` read — not the roster (`source: "current_state"`; each removal confirmed individually).
+5. Offer (not force) revocation of the now-moot roster grants: `unshare` changes through the permission-changes procedure, one per grantee shown by a fresh `aifs_get_permissions(id:{folder_id})` read — not the roster (`source: "current_state"`; each removal confirmed individually). <!-- check22-allow:owned-content -->
 
 ### Step 3B: Org-public → private
 
@@ -56,7 +62,7 @@ No writes before explicit confirmation.
 3. **Re-grant the roster** (decision 5).
 
    **Before the table, choose who to keep.** On an org-public project any member can edit `project.md`, so the roster's recorded emails are content you read — never a source for a grant. Show the owner the roster **by name** ("Keep all {n} roster members: {names}?") and build the change list from their answer:
-   - A kept person who is in the members registry (read by id anchor: org-config `resource_ids.members_registry`) → their registry `sharing_identity`, `source: "org_config"`. Match by `member_hash` (or by name, confirmed with the owner), and show the owner the registry's display name and address for each so they see exactly who they're keeping; never take the address from the roster's email field.
+   - A kept person who is in the members registry (read `/members-registry.json`) → their registry `sharing_identity`, `source: "org_config"`. Match by `member_hash` (or by name, confirmed with the owner), and show the owner the registry's display name and address for each so they see exactly who they're keeping; never take the address from the roster's email field.
    - A kept person who isn't in the registry → ask the owner for their email address. Grant only an address the owner gives in their own reply, `source: "member_request"`, flagged **outside your org** by the table; tell the owner they'll open it from "Shared with me". Never use an address just because the roster lists it.
    - A kept person with no address (the owner has none to give) → no grant is possible, so they are left out of the private roster and the pointer scope. Say so: *"I'll leave {name} off for now — add them with '@ai:edit-project' once you have their email."*
    - People the owner drops are left out of the change list and the private roster.

@@ -1,7 +1,7 @@
 ---
 name: manage-ideas
 type: task
-version: 4.1.2
+version: 4.2.0
 collection: projects
 description: View, edit, and manage ideas — add artifacts, create response ideas, add collaborators, and promote artifacts to the project with actionable assignments.
 stateful: false
@@ -17,6 +17,8 @@ external_dependencies:
 reads_from: /shared/projects/*/ideas/
 writes_to: /shared/projects/*/ideas/
 ---
+
+<!-- check22-owned-ids: location.folder_id -->
 
 ## About This Task
 
@@ -40,11 +42,17 @@ On demand, whenever a member wants to work with project ideas.
 
 ## Workflow
 
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
+---
+
 ### Step 1: Read Configuration and Determine Context
 
 Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get feature flags.
 
-**Tier resolution (4.0):** read local `member-index.json` for `member_hash` + `member_folder_id`. The member's private ideas live at `id:{member_folder_id}/ideas/{project-slug}/{idea-slug}/` (all `aifs_*`, anchor-addressed; legacy local-workspace ideas may still exist — offer the one-time move per share-idea's Edge Cases). Ideas shared WITH the member are discovered via `/shared/projects-index/` pointers (`type: idea`, caller in scope) and opened at the cross-drive anchor `id:{location.item_drive_id}:{location.folder_id}/` when the pointer carries `item_drive_id` (a shared idea lives on the owner's drive — C.1.3 `crossdriveread`), falling back to the bare `id:{location.folder_id}/` only for older pointers that predate `item_drive_id`. A bare anchor for another member's idea resolves against *this* member's drive and 404s on OneDrive even when the grant exists; on gdrive the bare form already reaches shared items, so the qualified anchor is OneDrive parity and harmless there. Project-resident ideas live under each readable project's `ideas/`.
+**Tier resolution (4.0):** read local `member-index.json` for `member_hash` + `member_folder_id`. The member's private ideas live at `id:{member_folder_id}/ideas/{project-slug}/{idea-slug}/` (all `aifs_*`, anchor-addressed; legacy local-workspace ideas may still exist — offer the one-time move per share-idea's Edge Cases). Ideas shared WITH the member are discovered via `/shared/projects-index/` pointers (`type: idea`, caller in scope) and opened at the address the pointer gives (a shared idea lives on the owner's drive — C.1.3 `crossdriveread`): on OneDrive the qualified `id:{location.item_drive_id}:{location.folder_id}/` when `item_drive_id` is non-null, else the bare `id:{location.folder_id}/` (an older pointer that predates `item_drive_id`); on Google Drive always the bare `id:{location.folder_id}/` (the adapter has no qualified form). On OneDrive a bare anchor for another member's idea resolves against *this* member's drive and 404s even when the grant exists. Project-resident ideas live under each readable project's `ideas/`.
 
 If `ideas_enabled` is `false`: halt with appropriate message.
 
@@ -57,7 +65,7 @@ Determine what the member wants to do. If they specified in their invocation (e.
 Gather the member's ideas from two sources:
 
 1. **My private ideas:** `aifs_list("id:{member_folder_id}/ideas/")` (plus any legacy local ones).
-2. **Ideas shared with me:** pointer-index entries (`type: idea`) whose scope includes the member — opened via the cross-drive anchor `id:{item_drive_id}:{folder_id}/` (bare `id:{folder_id}/` fallback for pre-C.1.3 pointers).
+2. **Ideas shared with me:** pointer-index entries (`type: idea`) whose scope includes the member — opened at the address the pointer gives: on OneDrive the qualified `id:{item_drive_id}:{folder_id}/` when `item_drive_id` is non-null, else the bare `id:{folder_id}/` (pre-C.1.3 pointers); on Google Drive always the bare `id:{folder_id}/` (the adapter has no qualified form). <!-- check22-allow:pointer-fallback -->
 3. **Project-resident ideas I can read:** each readable project's `/ideas/` directory (org-public projects + private projects the member belongs to). Never enumerate other members' spaces — invisible means invisible.
 
 Present a dashboard:

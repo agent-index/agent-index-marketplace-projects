@@ -1,7 +1,7 @@
 ---
 name: share-idea
 type: task
-version: 4.2.2
+version: 4.3.0
 collection: projects
 description: Make a private idea visible — three distinct moves. Share with specific people (per-person Drive grants on the idea folder in the owner's My Drive; reader or collaborator); PROMOTE into the parent project (relocates the content and adopts the project's tier — the "ready for the team" move); or unshare (revoke grants, pointer goes revoked). Owner-only; every grant goes through the core permission-changes procedure (owner confirms the exact changes; each is verified). Replaces the 3.x copy-to-shared flow.
 stateful: false
@@ -11,11 +11,13 @@ dependencies:
   skills: []
   tasks: []
 external_dependencies:
-  - Remote filesystem access (adapter 2.5.0+)
+  - Remote filesystem access (adapter gdrive 2.12.0+ / onedrive 2.8.0+)
   - "Slack / Microsoft Teams / Discord (conditional): post promotion notification to the project channel"
 reads_from: "id:{member_folder_id}/ideas/, /shared/projects/, /shared/projects-index/"
 writes_to: "id:{member_folder_id}/ideas/, /shared/projects/, /shared/projects-index/"
 ---
+
+<!-- check22-owned-ids: idea_folder_id -->
 
 ## About This Task
 
@@ -32,6 +34,10 @@ Owner-only throughout. The 3.x flow (always copy-to-shared) is move 2; moves 1 a
 The member identifies the idea, the move (share / promote / unshare), and for shares the people + levels.
 
 ## Workflow
+
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
 
 ### Step 1: Identify Idea and Project
 

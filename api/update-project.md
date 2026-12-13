@@ -1,7 +1,7 @@
 ---
 name: update-project
 type: task
-version: 4.1.2
+version: 4.2.0
 collection: projects
 description: The primary input mechanism for project updates — share progress, report blockers, update action items, and log what's happening. Lightweight and conversational.
 stateful: false
@@ -39,11 +39,17 @@ On demand, whenever a member has something to report. Designed for frequent, lig
 
 ## Workflow
 
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
+---
+
 ### Step 1: Read Configuration and Identify Project
 
 Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get `activity_log_enabled`, `action_items_enabled`. Read local `member-index.json` for `member_hash` + `member_folder_id`.
 
-**Tier resolution (4.0):** resolve the project via `/shared/projects-index/` or the member's own private projects → base path (org-public = commons path; private = the cross-drive anchor `id:{item_drive_id}:{folder_id}/` when the pointer carries `item_drive_id` — a shared-private project lives on the owner's drive, C.1.3 `crossdriveread` — falling back to the bare `id:{folder_id}/` for older pointers and for the member's OWN private projects on their own drive; the qualified form is OneDrive parity and harmless on gdrive). Write authority is tier-mechanical (org-public = any member, activity-attributed; private = owner/collaborators). `projects-manifest.json` is retired.
+**Tier resolution (4.0):** resolve the project via `/shared/projects-index/` or the member's own private projects → base path (org-public = commons path; private = the address the pointer gives — a shared-private project lives on the owner's drive, C.1.3 `crossdriveread`: on OneDrive the qualified `id:{item_drive_id}:{folder_id}/` when `item_drive_id` is non-null; on Google Drive always the bare `id:{folder_id}/` (the adapter has no qualified form); the bare `id:{folder_id}/` also for older pointers and for the member's OWN private projects on their own drive). Write authority is tier-mechanical (org-public = any member, activity-attributed; private = owner/collaborators). `projects-manifest.json` is retired. <!-- check22-allow:pointer-fallback -->
 
 **Artifact placement rule (design decisions 3/6):** artifacts attached during an update default INTO the project's `artifacts/` (or the named idea's folder) — access inherits structurally, no prompt beyond confirm. Explicit overrides: widening (e.g., org-public artifact from a private project) requires the explicit warning + a hygiene pointer (`type: artifact`, owner, NO parent reference); narrowing relocates into the owner's space + grants via share-idea's grant procedure.
 

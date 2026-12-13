@@ -1,7 +1,7 @@
 ---
 name: manage-action-items
 type: task
-version: 4.3.2
+version: 4.4.0
 collection: projects
 description: Create, view, assign, complete, reassign, and chain action items. Process the review queue from channel digests.
 stateful: false
@@ -46,6 +46,12 @@ This rides the session-start surfacing this task already declares; it introduces
 
 ## Workflow
 
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
+---
+
 ### Step 1: Read Configuration and Identify Project
 
 Read `/projects/setup/collection-setup-responses.md` via `aifs_read` to get feature flags.
@@ -66,7 +72,7 @@ Read `{base}/action-items.json`: `aifs_stat` it first and keep its `revision`, t
 
 **Existing item IDs are never rewritten** — not to add a prefix, not to change one, not ever. A project whose items predate any convention keeps them exactly as they are.
 
-**Org field config (4.2):** read `action-item-fields.json` **once here**, not inside any per-item loop. Read `/shared/projects-config/action-item-fields.json` first (gdrive: `id:{resource_ids.shared_root}/projects-config/action-item-fields.json`, path as the fallback; OneDrive: the path). If it isn't there, fall back to the old org-root path `/action-item-fields.json`: an org whose admin hasn't re-run projects setup since the move still has it there (findings 8, 66). Three cases, all non-fatal:
+**Org field config (4.2):** read `action-item-fields.json` **once here**, not inside any per-item loop. Read `/shared/projects-config/action-item-fields.json` first. If it isn't there, fall back to the old org-root path `/action-item-fields.json`: an org whose admin hasn't re-run projects setup since the move still has it there (findings 8, 66). Three cases, all non-fatal:
 
 - **File absent** → no org fields are defined. Skip every field prompt. This is the expected state for an org that has upgraded but not configured anything.
 - **`fields` is an empty array** → identical behaviour to absent. This is the shipped default.

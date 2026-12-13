@@ -1,7 +1,7 @@
 ---
 name: edit-project
 type: task
-version: 4.4.4
+version: 4.5.0
 collection: projects
 description: Edits an existing active project — brief, milestones, ownership, member list, roles, comms channel. Tier-resolved (4.0) — on org-public projects the roster is metadata; on PRIVATE projects membership IS the grant list (adding a member applies a collaborator grant through the core permission-changes procedure, confirmed by the owner and verified; the first member ends the project's invisibility).
 stateful: false
@@ -17,6 +17,8 @@ external_dependencies:
 reads_from: null
 writes_to: null
 ---
+
+<!-- check22-owned-ids: project_folder_id -->
 
 ## About This Task
 
@@ -43,11 +45,18 @@ On demand, whenever a project record needs to change.
 
 ## Workflow
 
+### Step 0: Adapter check
+
+**Adapter check (core 4.3.0).** Read the local `mcp-servers/filesystem/adapter.json` (`name`, `version`). Compare versions numerically, one component at a time (2.9.0 is below 2.12.0; 2.10.0 is not below 2.8.0). If `name` is `agent-index-filesystem-gdrive` and `version` is below 2.12.0, or `agent-index-filesystem-onedrive` and below 2.8.0, or the file can't be read, stop before reading anything from the org and say: "This needs a newer filesystem adapter than this computer has ({version}, or "unknown"). Say `@ai:update` to install the one your org has published." This task names org locations by plain path, which older adapters can't resolve for every member.
+
+---
+
 ### Step 1: Read Org Configuration and Identify Project
 
 Read `/projects/setup/collection-setup-responses.md` via `aifs_read` for `roles_config` and all feature flags (`brief_enabled`, `brief_sections`, `milestones_enabled`, `comms_channel_enabled`, `comms_platform`, `comms_channel_naming_template`). Read local `member-index.json` for `member_hash` + `member_folder_id`.
 
-**Tier resolution (4.0):** (read the index as `id:{resource_ids.shared_root}/projects-index/` when the path doesn't resolve — `resource_ids` from org-config, read as `id:{org_config_id}`; open an org-public project by its pointer's `location.folder_id` when present — projects 4.4.1, `publicptrid`) resolve the named project via the pointer index `/shared/projects-index/` (org-public + shared-private projects) and the member's own private projects (`id:{member_folder_id}/projects/`). Tier → base path: org-public = `location.path`; private = the cross-drive anchor `id:{item_drive_id}:{folder_id}/` when the pointer carries `item_drive_id` (a shared-private project lives on the owner's drive — C.1.3 `crossdriveread`), falling back to the bare `id:{folder_id}/` for older pointers and for the member's OWN private projects (own-drive, where the bare anchor resolves correctly). On gdrive the bare anchor already reaches shared items, so the qualified form is OneDrive parity and harmless there. `projects-manifest.json` is retired.
+**Tier resolution (4.0):** resolve the named project via the pointer index `/shared/projects-index/` (org-public + shared-private projects) and the member's own private projects (`id:{member_folder_id}/projects/`). Tier → base path: org-public = `location.path` (open an org-public project by `location.path` on every backend; the pointer's `location.folder_id` is still written for older readers). `projects-manifest.json` is retired.
+Private = the address the pointer gives: on OneDrive the qualified `id:{item_drive_id}:{folder_id}/` when `item_drive_id` is non-null (a shared-private project lives on the owner's drive — C.1.3 `crossdriveread`); on Google Drive always the bare `id:{folder_id}/` (the adapter has no qualified form); and the bare `id:{folder_id}/` for older pointers without `item_drive_id` and for the member's OWN private projects (own-drive, where the bare anchor resolves correctly). <!-- check22-allow:pointer-fallback -->
 
 **Write authority is tier-mechanical:** org-public = any member (edits activity-attributed); private = owner and collaborators. **Membership changes on a PRIVATE project are owner-only** (they are Drive grants — collected in Step 3, applied in Step 4.0).
 
@@ -123,7 +132,7 @@ Project tags are not inherited by the project's action items; item tags are mana
 **Name change:**
 Ask for the new name. Generate the new slug. Check for collisions with existing projects (excluding the current project). Warn the member: "Changing the project name will also change its directory from `{old-slug}` to `{new-slug}`. Any links or references to the old path will need to be updated." Require explicit confirmation of the rename consequence before accepting.
 
-**Resolving a person (used by owner, PM and member changes):** read the members registry **by id anchor** — org-config `resource_ids.members_registry` → `aifs_read("id:{members_registry_id}")` (org-config itself is read by `id:{org_config_id}` from local `agent-index.json`). OneDrive (local `agent-index.json` `remote_filesystem.backend`): read `/org-config.json` and `/members-registry.json` by path instead — a bare `id:` resolves against your own drive there (core `runtime-reference.md` § "Addressing: Owned Content and Sharing", finding 63). On gdrive, never read it by a root path such as `/members-registry.json`: a member who isn't a Drive member of the org root gets `FILE_NOT_FOUND` there even though the file exists. Search by `display_name` (case-insensitive partial match), confirm if one match is found, disambiguate if multiple. What happens when there is no match depends on the field and the tier (below).
+**Resolving a person (used by owner, PM and member changes):** read the members registry: `aifs_read("/members-registry.json")`. Search by `display_name` (case-insensitive partial match), confirm if one match is found, disambiguate if multiple. What happens when there is no match depends on the field and the tier (below).
 
 **Owner change:**
 - **Org-public project:** ownership is record metadata. Ask for the new owner's name and resolve it as above; if there's no match, record them by name as unregistered.
@@ -231,7 +240,7 @@ On confirmation:
        "created": "{project created date}", "last_updated": "{ISO}", "owner_departed": false
      }
      ```
-   - `location` always carries **`item_drive_id`** alongside `folder_id` on a private project (from project.md frontmatter, written by create-project; if absent on a pre-C.1.3 project, `aifs_stat` the project folder once and record both its `id` and `drive_id`) so a grantee can open it cross-drive (C.1.3 `crossdriveread`) — a bare `id:{folder_id}` would 404 against the recipient's own drive.
+   - `location` always carries **`item_drive_id`** alongside `folder_id` on a private project (from project.md frontmatter, written by create-project; if absent on a pre-C.1.3 project, `aifs_stat` the project folder once and record both its `id` and `drive_id`) so a grantee can open it cross-drive (C.1.3 `crossdriveread`) — on OneDrive a bare `id:{folder_id}` would 404 against the recipient's own drive. <!-- check22-allow:pointer-fallback -->
    - No pointer and an empty scope (nothing satisfied): write no pointer — the project stays invisible.
 4. If comms channel operations are pending:
    - *Channel creation:* Use the platform's MCP connector to create the channel. Set topic/description. Invite all registered members. If the connector is unavailable, set `comms_channel.status: pending` and note: "Channel creation is pending — I can't reach {comms_platform} right now. Try again later."

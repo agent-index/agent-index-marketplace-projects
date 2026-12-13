@@ -6,6 +6,20 @@ Format: [MAJOR.MINOR.PATCH] — YYYY-MM-DD
 
 ---
 
+## [4.6.0] — <RELEASE_DATE> — plain paths for org locations
+
+**MINOR — needs filesystem adapter gdrive 2.12.0 / onedrive 2.8.0** (`requires_adapter`, unchanged from 4.5.0). Part of the core 4.3.0 batch (plain-path cleanup).
+
+### Upgrade
+- **Deploy the filesystem adapter first:** this release needs gdrive 2.12.0 / onedrive 2.8.0. Orgs on an older adapter can't install, upgrade or publish it; members on an older adapter get it once their adapter is updated.
+
+### Changed
+- **Org locations are named by plain path on every backend.** create-project 4.5.0 and edit-project 4.5.0 read `/members-registry.json` (the id-anchor and per-backend instructions are removed); transition-project 4.4.0 does the same when re-granting the roster; edit-project reads the pointer index at `/shared/projects-index/` with no org-config or shared-root fallback; manage-action-items 4.4.0 and project-pulse 4.3.0 read `/shared/projects-config/action-item-fields.json` by path, still falling back to the old org-root file.
+- **Org-public projects open by `location.path` on every backend.** The pointer's `folder_id` is still written (create-project, transition-project) for older readers.
+- **Shared owned content opens at the address its pointer gives:** on OneDrive the qualified `id:{item_drive_id}:{folder_id}/` when `item_drive_id` is non-null, on Google Drive always the bare `id:{folder_id}/` (the adapter has no qualified form there), and the bare form for older pointers and for the member's own projects (edit-project, manage-ideas 4.2.0, project-pulse, update-project 4.2.0). Since gdrive 2.11.4 a stat returns a Shared Drive's id, so the qualified read would fail on Google Drive for items still in a member space on the org drive.
+- **Adapter check.** create-project, edit-project, manage-action-items, manage-ideas, project-pulse, share-idea 4.3.0, transition-project and update-project start with core 4.3.0's adapter check: on an adapter older than gdrive 2.12.0 / onedrive 2.8.0 (or an unreadable `adapter.json`) they stop before reading anything from the org and ask the member to say `@ai:update`.
+- The id addresses that stay (a member's own or another member's project or idea, and the bare fallback for older pointers) carry developer preflight Check 22's `check22-allow` marker or `check22-owned-ids` declaration, so Check 22 shows only reviewed lines.
+
 ## [4.5.0] — 2026-12-03 — safe activity-log appends
 
 **MINOR — needs filesystem adapter gdrive 2.12.0 / onedrive 2.8.0** (`requires_adapter`). Based on projects#5 by Kallista Salak (CI-027), completed by agent-index (collections batch 2026-11, design record in the maintainers' `collections-2611/` folder).

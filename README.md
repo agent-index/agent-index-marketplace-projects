@@ -88,7 +88,7 @@ When enabled during collection setup, project creation can optionally create a d
 
 ## Version
 
-4.5.0
+4.6.0
 
 ## Version History
 
